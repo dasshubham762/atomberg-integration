@@ -53,3 +53,15 @@ FAN_MODEL_NAMES = {
     FanModel.EFFICIO_PLUS_400MM_PEDESTAL: "Efficio+ 400mm Pedestal",
     FanModel.GENERIC: "Generic",
 }
+
+# Optional local commands with cloud state reads on Cloud API entries.
+CONF_HYBRID = "hybrid"
+CONF_HOSTS = "fan_hosts"
+CONF_VERIFY = "verify_commands"
+CONF_DELAY = "verify_delay"
+CONF_LIMIT = "state_read_limit"
+CONF_POLL = "poll_minutes"
+CONF_RECONNECT = "reconnect_seconds"
+DEFAULT_VERIFY = ("power", "speed", "sleep", "timer")
+DEFAULT_DELAY = 3
+DEFAULT_LIMIT = 100

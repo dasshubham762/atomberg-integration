@@ -50,18 +50,44 @@
   },
   "options": {
     "abort": {
-      "not_supported_for_entry": "No configurable options are available for this entry."
+      "not_supported_for_entry": "No configurable options are available for this entry.",
+      "not_loaded": "Load the Cloud API entry before configuring local commands."
     },
     "step": {
       "init": {
         "title": "Options",
         "data": {
-          "use_cloud_control": "Use cloud control"
+          "use_cloud_control": "Use cloud control",
+          "hybrid": "Local commands only with cloud state checks"
         },
         "data_description": {
-          "use_cloud_control": "When enabled, the integration will send control commands to the Atomberg cloud APIs instead of directly to the device."
+          "use_cloud_control": "When enabled, the integration will send control commands to the Atomberg cloud APIs instead of directly to the device.",
+          "hybrid": "Send commands over UDP only. Configure fan addresses and optional state checks in the next step."
+        }
+      },
+      "hybrid": {
+        "title": "Local commands and state checks",
+        "data": {
+          "fan_hosts": "Local fan addresses",
+          "verify_commands": "Commands to verify",
+          "verify_delay": "Wait after the last command (seconds)",
+          "state_read_limit": "Maximum extra state reads per 24 hours",
+          "poll_minutes": "Periodic state check (minutes)",
+          "reconnect_seconds": "Check offline fans (seconds)"
+        },
+        "data_description": {
+          "fan_hosts": "Enter a local IPv4 address or DNS name for each fan. Leave blank to use the address learned from broadcasts.",
+          "verify_commands": "A matching speed broadcast skips a speed-only check.",
+          "state_read_limit": "Shared by verification, periodic, manual and reconnect checks for this entry. Zero disables extra reads. Setup and authentication are separate.",
+          "poll_minutes": "Zero disables periodic cloud reads.",
+          "reconnect_seconds": "Ping offline fans with a known address. A reply triggers a state read. Zero disables ping checks."
         }
       }
+    },
+    "error": {
+      "conflicting_modes": "Turn off cloud control to use local commands only.",
+      "duplicate_host": "Use a different address for each fan.",
+      "invalid_host": "Enter an IPv4 address or hostname without a port or URL."
     }
   },
   "entity": {
@@ -103,6 +129,15 @@
         "gorilla_efficio": "Gorilla Efficio",
         "efficio_plus_400mm_pedestal": "Efficio+ 400mm Pedestal",
         "generic": "Generic"
+      }
+    },
+    "verify_commands": {
+      "options": {
+        "power": "Power",
+        "speed": "Speed",
+        "sleep": "Sleep",
+        "timer": "Timer",
+        "led": "Light"
       }
     }
   }

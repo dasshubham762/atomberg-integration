@@ -28,6 +28,7 @@ from .device import (
     LIGHT_MODE_DAYLIGHT,
     AtombergDevice,
 )
+from .hybrid import HybridControl
 from .udp_listener import UDPListener
 
 _LOGGER = getLogger(__name__)
@@ -89,6 +90,10 @@ class AtombergDataUpdateCoordinator(DataUpdateCoordinator):
                     config_entry=cfg,
                 )
             ]
+
+        self.hybrid = HybridControl(self, config_entry) if api and api.hybrid else None
+        for device in self.devices:
+            device.hybrid = self.hybrid
 
         # Add callback on udp listener
         self.udp_listener.add_callback(config_entry, self.async_set_updated_data)

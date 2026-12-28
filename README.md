@@ -65,6 +65,31 @@ This integration supports three control methods. You choose which one to use dur
 
 Uses the Atomberg cloud APIs for fan control. Requires an `api_key` and `refresh_token` from the [Atomberg Developer Portal](https://developer.atomberg-iot.com/#overview). Provides full two-way state feedback (speed, power, light, etc.).
 
+#### Optional local commands with cloud state checks
+
+Use this if Home Assistant can send UDP to your fans but cannot receive their broadcasts, for example across VLANs. The cloud is still required during setup. Commands go only to the fan over UDP. A failed check never resends a command.
+
+1. In **Settings → Devices & services → Atomberg**, open **Configure** on the Cloud API entry.
+2. Turn off cloud control and enable **Local commands only with cloud state checks**.
+3. Enter a local IPv4 address or DNS name per fan. Names must resolve to one private IPv4 address. Leave an address blank only if Home Assistant can learn it from broadcasts.
+
+By default, power, speed, sleep and timer changes trigger a check. Light changes are optional. Changes within 3 seconds of each other share one read across fans. Adjust the delay and command selection in **Configure**. A matching UDP report skips a speed-only check. The fan's `power_pending` attribute stays true after a power command until a state report confirms the current state.
+
+Two additional checks are off by default (set to zero).
+
+- **Periodic state check** reads all fans at an interval in minutes. Without broadcasts or periodic checks, wall switch and remote changes can go unnoticed until the next read.
+- **Check offline fans** pings known offline fans at an interval in seconds. It requires ICMP support on the host and network. A reply prompts a cloud check, with up to three attempts while the fan stays reachable. A ping alone never marks the fan online.
+
+To recheck a fan manually after restoring wall power, run this action from Developer Tools or a dashboard button.
+
+```yaml
+action: homeassistant.update_entity
+target:
+  entity_id: fan.example
+```
+
+All extra checks, including failed requests and manual checks, share a rolling limit of 100 reads per entry per 24 hours by default. The count survives restarts. Set the limit to zero to disable extra reads. Setup and authentication are separate. Choose the interval and limit together. For example, polling every 30 minutes uses 48 reads per day before other checks.
+
 ### Local UDP Control (no cloud)
 
 Controls fans directly over your LAN. No `api_key` / `refresh_token` needed. Keeps working during Atomberg cloud outages.
