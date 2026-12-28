@@ -15,7 +15,7 @@ from homeassistant.components.infrared import (
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
-    OptionsFlow,
+    OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant, callback
@@ -24,22 +24,34 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    ObjectSelector,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
 )
 
 from .api import AtombergCloudAPI, CannotConnect, InvalidAuth
 from .const import (
     CONF_CONTROL_METHOD,
+    CONF_DELAY,
     CONF_DEVICE_ID,
     CONF_DEVICE_SERIES,
     CONF_DISPLAY_NAME,
     CONF_FAN_MODEL,
+    CONF_HOSTS,
+    CONF_HYBRID,
     CONF_IP_ADDRESS,
     CONF_IR_EMITTER_ENTITY,
+    CONF_LIMIT,
+    CONF_POLL,
+    CONF_RECONNECT,
     CONF_REFRESH_TOKEN,
     CONF_USE_CLOUD_CONTROL,
+    CONF_VERIFY,
+    DEFAULT_DELAY,
+    DEFAULT_LIMIT,
+    DEFAULT_VERIFY,
     DOMAIN,
     ENTRIES,
     FAN_MODEL_NAMES,
@@ -60,6 +72,7 @@ CLOUD_DATA_SCHEMA = vol.Schema(
 OPTIONS_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USE_CLOUD_CONTROL, default=False): cv.boolean,
+        vol.Required(CONF_HYBRID, default=False): cv.boolean,
     }
 )
 
@@ -263,7 +276,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class OptionsFlowHandler(OptionsFlow):
+class OptionsFlowHandler(OptionsFlowWithReload):
     """Handle options flow for Atomberg."""
 
     VERSION = 1
@@ -276,12 +289,85 @@ class OptionsFlowHandler(OptionsFlow):
         ):
             return self.async_abort(reason="not_supported_for_entry")
 
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            if user_input[CONF_HYBRID] and user_input[CONF_USE_CLOUD_CONTROL]:
+                errors["base"] = "conflicting_modes"
+            elif user_input[CONF_HYBRID]:
+                self._options = user_input
+                return await self.async_step_hybrid()
+            else:
+                return self.async_create_entry(
+                    data={**self.config_entry.options, **user_input}
+                )
 
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA, self.config_entry.options
+                OPTIONS_SCHEMA, user_input or self.config_entry.options
             ),
+            errors=errors,
+        )
+
+    async def async_step_hybrid(self, user_input=None):
+        """Configure local addresses and the budget for optional state reads."""
+        coordinator = (
+            self.hass.data.get(DOMAIN, {})
+            .get(ENTRIES, {})
+            .get(self.config_entry.entry_id)
+        )
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        fields = {
+            d.id: {"label": d.name, "selector": TextSelector()}
+            for d in coordinator.devices
+        }
+        errors = {}
+        if user_input is not None:
+            hosts = {
+                key: value.strip()
+                for key, value in user_input.get(CONF_HOSTS, {}).items()
+                if key in fields and value and value.strip()
+            }
+            if len({host.lower().rstrip(".") for host in hosts.values()}) != len(hosts):
+                errors[CONF_HOSTS] = "duplicate_host"
+            elif any(any(c in host for c in "/: @") for host in hosts.values()):
+                errors[CONF_HOSTS] = "invalid_host"
+            else:
+                return self.async_create_entry(
+                    data={**self._options, **user_input, CONF_HOSTS: hosts}
+                )
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_HOSTS, default=dict): ObjectSelector(
+                    {"fields": fields}
+                ),
+                vol.Required(CONF_VERIFY, default=list(DEFAULT_VERIFY)): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[*DEFAULT_VERIFY, "led"],
+                        multiple=True,
+                        translation_key="verify_commands",
+                    )
+                ),
+                vol.Required(CONF_DELAY, default=DEFAULT_DELAY): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=60)
+                ),
+                vol.Required(CONF_LIMIT, default=DEFAULT_LIMIT): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=10000)
+                ),
+                vol.Required(CONF_POLL, default=0): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=1440)
+                ),
+                vol.Required(CONF_RECONNECT, default=0): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=3600)
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="hybrid",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self.config_entry.options
+            ),
+            errors=errors,
         )

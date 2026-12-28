@@ -35,8 +35,16 @@ SUPPORTED_SERIES = [
 class AtombergCloudAPI:
     """Atomberg CloudAPI."""
 
-    def __init__(self, hass: HomeAssistant, api_key: str, refresh_token: str) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        api_key: str,
+        refresh_token: str,
+        *,
+        hybrid: bool = False,
+    ) -> None:
         """Init Atomberg CloudAPI."""
+        self.hybrid = hybrid
         self._hass = hass
         self._base_url = "https://api.developer.atomberg-iot.com"
         self._api_key = api_key
@@ -102,6 +110,8 @@ class AtombergCloudAPI:
         headers: dict | None = None,
     ) -> Response:
         """Make a request."""
+        if self.hybrid and method != "GET":
+            raise HomeAssistantError("Cloud commands are disabled for this entry")
         headers_base = {
             "X-API-Key": self._api_key,
         }
@@ -122,7 +132,10 @@ class AtombergCloudAPI:
                 )
             case _:
                 func = functools.partial(
-                    requests.get, full_url, headers=dict(headers_base, **headers_extra)
+                    requests.get,
+                    full_url,
+                    headers=dict(headers_base, **headers_extra),
+                    timeout=10,
                 )
 
         resp = await self._hass.async_add_executor_job(func)
@@ -175,8 +188,8 @@ class AtombergCloudAPI:
                 lambda s: s["device_id"] in device_ids if device_ids else True,
                 deepcopy(data["message"]["device_state"]),
             ):
-                # Keep is_online=False unless it's presense detected through udp broadcasts
-                state["is_online"] = False
+                # Legacy entries rely solely on UDP for availability.
+                state["is_online"] = self.hybrid and state.get("is_online") is True
                 # Rename some keys for ease of access
                 state["speed"] = state.pop("last_recorded_speed")
                 state["sleep"] = state.pop("sleep_mode")

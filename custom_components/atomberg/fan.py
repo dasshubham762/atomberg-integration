@@ -63,6 +63,20 @@ class AtombergFanEntity(AtombergEntity, FanEntity):
         return self.device_state[ATTR_POWER]
 
     @property
+    def extra_state_attributes(self):
+        """Expose optimistic power until a fresh device report arrives."""
+        if self.coordinator.hybrid:
+            return {"power_pending": self.device_state.get("power_pending", False)}
+        return super().extra_state_attributes
+
+    async def async_update(self):
+        """Allow a read-only retry via homeassistant.update_entity."""
+        if self.coordinator.hybrid and self.enabled:
+            await self.coordinator.hybrid.refresh([self._device.id])
+            return
+        await super().async_update()
+
+    @property
     def speed_count(self) -> int:
         """Return the number of speeds the fan supports."""
         return len(ORDERED_FAN_SPEEDS)

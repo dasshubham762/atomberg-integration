@@ -8,12 +8,15 @@ from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEnt
 from homeassistant.const import CONF_API_KEY, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.storage import Store
 
 from .api import AtombergCloudAPI
 from .const import (
     CONF_CONTROL_METHOD,
     CONF_DEVICE_ID,
     CONF_DEVICE_SERIES,
+    CONF_HYBRID,
     CONF_IP_ADDRESS,
     CONF_REFRESH_TOKEN,
     DOMAIN,
@@ -24,6 +27,8 @@ from .const import (
 )
 from .coordinator import AtombergDataUpdateCoordinator
 from .udp_listener import DISCOVERY_CALLBACK_KEY, UDPListener
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,7 +101,10 @@ async def _async_setup_cloud_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
     domain_data = hass.data.setdefault(DOMAIN, {UDP_LISTENER: None, ENTRIES: {}})
 
     api = AtombergCloudAPI(
-        hass, entry.data[CONF_API_KEY], entry.data[CONF_REFRESH_TOKEN]
+        hass,
+        entry.data[CONF_API_KEY],
+        entry.data[CONF_REFRESH_TOKEN],
+        hybrid=entry.options.get(CONF_HYBRID, False),
     )
 
     try:
@@ -242,3 +250,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domain_data[UDP_LISTENER] = None
 
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the per-entry read history when the user removes the entry."""
+    if CONF_API_KEY in entry.data:
+        await Store(hass, 1, f"{DOMAIN}.reads.{entry.entry_id}").async_remove()

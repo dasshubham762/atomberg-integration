@@ -8,11 +8,11 @@ from typing import Any
 
 from homeassistant.components.light import ATTR_BRIGHTNESS
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import format_mac
 
 from .api import AtombergCloudAPI
 from .const import CONF_USE_CLOUD_CONTROL, UNKNOWN_SERIES
+from .hybrid import HybridControl
 
 _LOGGER = getLogger(__name__)
 
@@ -64,11 +64,7 @@ class AtombergDevice:
         self._ip_addr: str = data.get("ip_address")
         self._options = config_entry.options if config_entry else {}
 
-        # Add options update listener
-        if config_entry:
-            config_entry.async_on_unload(
-                config_entry.add_update_listener(self._update_options)
-            )
+        self.hybrid: HybridControl | None = None
 
     @property
     def supports_brightness_control(self):
@@ -135,13 +131,10 @@ class AtombergDevice:
             _LOGGER.debug("IP address updated for %s: %s", self.name, value)
             self._ip_addr = value
 
-    async def _update_options(self, hass: HomeAssistant, config_entry: ConfigEntry):
-        """Update options."""
-        self._options = config_entry.options
-        _LOGGER.debug("Options updated for %s: %s", self.name, self._options)
-
     async def _async_send_command(self, command: dict) -> bool:
         """Send command to the device."""
+        if self.hybrid:
+            return self._send_udp(await self.hybrid.address(self), command)
         if self._api is None:
             # Local-only mode — UDP is the only transport.
             if not self.ip_address:
@@ -158,23 +151,25 @@ class AtombergDevice:
             # Cloud mode (no local IP or cloud control forced).
             return await self._api.async_send_command(self.id, command)
 
-        # UDP send path (local mode or cloud-with-local-preference).
+        return self._send_udp(self.ip_address, command)
+
+    def _send_udp(self, address: str, command: dict) -> bool:
         message = json.dumps(command).encode()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sent_bytes = sock.sendto(message, (self.ip_address, 5600))
+            sent_bytes = sock.sendto(message, (address, 5600))
             res = sent_bytes > 0
             if res:
                 _LOGGER.debug(
                     "Command sent to %s (%s): %s",
                     self.name,
-                    self.ip_address,
+                    address,
                     command,
                 )
             else:
                 _LOGGER.error(
                     "Failed to send command to %s (%s): %s",
                     self.name,
-                    self.ip_address,
+                    address,
                     command,
                 )
             return res
@@ -193,14 +188,14 @@ class AtombergDevice:
         cmd = {ATTR_POWER: True}
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: turned on", self.name)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_turn_off(self):
         """Turn off."""
         cmd = {ATTR_POWER: False}
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: turned off", self.name)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_set_speed(self, value: int):
         """Set speed."""
@@ -209,7 +204,7 @@ class AtombergDevice:
         cmd = {ATTR_SPEED: value}
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: set speed %d", self.name, value)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_send_light_command(self, cmd: dict):
         """Send combined light command."""
@@ -222,21 +217,21 @@ class AtombergDevice:
 
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: Light command executed successfully.", self.name)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_turn_on_sleep_mode(self):
         """Turn on sleep mode."""
         cmd = {ATTR_SLEEP: True}
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: turned on sleep mode", self.name)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_turn_off_sleep_mode(self):
         """Turn off sleep mode."""
         cmd = {ATTR_SLEEP: False}
         if await self._async_send_command(cmd):
             _LOGGER.debug("%s: turned off sleep mode", self.name)
-            self.update_state(cmd)
+            self._command_sent(cmd)
 
     async def async_set_timer(self, value: int):
         """Set timer."""
@@ -244,7 +239,12 @@ class AtombergDevice:
             raise ValueError("Value must in range of 0-4.")
         if await self._async_send_command({"timer": value}):
             _LOGGER.debug("%s: set timer: %d", self.name, value)
-            self.update_state({ATTR_TIMER_HOURS: TIMER_MAPPING[value][0]})
+            self._command_sent({ATTR_TIMER_HOURS: TIMER_MAPPING[value][0]})
+
+    def _command_sent(self, changes):
+        self.update_state(changes)
+        if self.hybrid:
+            self.hybrid.sent(self, changes)
 
     def update_state(self, new_state: dict):
         """Update states."""

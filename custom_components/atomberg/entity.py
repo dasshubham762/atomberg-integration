@@ -111,7 +111,10 @@ class AtombergEntity(CoordinatorEntity, RestoreEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if self.coordinator.data["device_id"] != self._device.id:
+        if self.coordinator.data.get("local_update"):
+            self.update_ha_state_if_required()
+            return
+        if self.coordinator.data.get("device_id") != self._device.id:
             return
 
         state_string = self.coordinator.data.get("state_string")
@@ -152,6 +155,16 @@ class AtombergEntity(CoordinatorEntity, RestoreEntity):
 
                 state[ATTR_LIGHT_MODE] = light_mode
 
+        if self.coordinator.hybrid:
+            if state:
+                state["power_pending"] = False
+                self.coordinator.hybrid.received(self._device, state)
+            elif not self.available:
+                # Identity packets only supply the address. Cached power can be stale.
+                self._device.update_ip_address(
+                    self.coordinator.data.get(CONF_IP_ADDRESS)
+                )
+                return
         self._device.update_state({**state, ATTR_IS_ONLINE: True})
         self._device.update_ip_address(self.coordinator.data.get(CONF_IP_ADDRESS))
         self._device.update_last_seen(utcnow().timestamp())
@@ -202,6 +215,9 @@ class AtombergEntity(CoordinatorEntity, RestoreEntity):
             if self._device.restore_state(extra_data.as_dict()):
                 self._attr_device_state = self._device.state
 
+        if self.coordinator.hybrid:
+            # Broadcasts may never cross the subnet boundary.
+            return
         # Start availability refresher
         self._stop_availability_refresher = async_track_time_interval(
             self.hass,
